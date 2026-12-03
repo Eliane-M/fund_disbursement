@@ -1,8 +1,44 @@
+import functools
+import logging
+
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
+from rest_framework import status
+from rest_framework.exceptions import APIException
 
 from accounts.models import OTPPurpose
+
+logger = logging.getLogger(__name__)
+
+
+class EmailDeliveryError(APIException):
+    """Raised when an email could not be rendered or sent (SMTP down, bad
+    credentials, blocked port, missing template...). Surfaces as a 503 with a
+    readable message instead of a bare 500."""
+
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_code = "email_delivery_failed"
+    default_detail = (
+        "We couldn't send the email right now. Please try again in a few minutes."
+    )
+
+
+def _email_delivery_guard(func):
+    """Convert any failure while building/sending an email into EmailDeliveryError,
+    logging the real cause for the server logs."""
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        except EmailDeliveryError:
+            raise
+        except Exception as exc:
+            logger.exception("Email delivery failed in %s: %s", func.__name__, exc)
+            raise EmailDeliveryError() from exc
+
+    return wrapper
 
 OTP_EMAIL_CONFIG = {
     OTPPurpose.EMAIL_VERIFICATION: {
@@ -20,6 +56,7 @@ OTP_EMAIL_CONFIG = {
 }
 
 
+@_email_delivery_guard
 def send_otp_email(user, purpose, code):
     config = OTP_EMAIL_CONFIG[purpose]
     context = {
@@ -41,6 +78,7 @@ def send_otp_email(user, purpose, code):
     return message.send(using="default")
 
 
+@_email_delivery_guard
 def send_password_reset_by_admin_email(user, actor, temp_password):
     context = {
         "user": user,
@@ -62,6 +100,7 @@ def send_password_reset_by_admin_email(user, actor, temp_password):
     return message.send(using="default")
 
 
+@_email_delivery_guard
 def send_welcome_email(user, organization, inviter, temp_password):
     context = {
         "user": user,

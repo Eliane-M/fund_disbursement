@@ -1,9 +1,13 @@
+import logging
+
+from django.db import DatabaseError
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.views import TokenRefreshView
 
+from accounts.emails import EmailDeliveryError
 from accounts.serializers import (
     LoginSerializer,
     LogoutSerializer,
@@ -32,6 +36,8 @@ from accounts.services import (
 from accounts.throttles import AuthRateThrottle, AuthenticatedUserRateThrottle, OTPRateThrottle
 
 
+logger = logging.getLogger(__name__)
+
 GENERIC_OTP_SENT = "If an account exists for this email, a one-time code has been sent."
 
 
@@ -48,7 +54,30 @@ def _auth_payload(user, tokens):
 def register(request):
     serializer = RegisterSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    register_user(**serializer.validated_data, request=request)
+    try:
+        register_user(**serializer.validated_data, request=request)
+    except EmailDeliveryError:
+        # register_user is atomic, so nothing was saved: the user can just retry.
+        # (Already logged, with the real cause, where the email failed.)
+        return Response(
+            {
+                "detail": (
+                    "We couldn't send your verification email, so your account was "
+                    "not created. Please try again in a few minutes."
+                ),
+                "code": "email_delivery_failed",
+            },
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    except DatabaseError:
+        logger.exception("Database error during registration")
+        return Response(
+            {
+                "detail": "The service is temporarily unavailable. Please try again shortly.",
+                "code": "database_unavailable",
+            },
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
     return Response(
         {
             "detail": "Account created. Check your email for a verification code.",

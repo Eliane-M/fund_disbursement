@@ -11,7 +11,12 @@ from django.utils.text import slugify
 from rest_framework.exceptions import AuthenticationFailed, PermissionDenied, ValidationError
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from accounts.emails import send_otp_email, send_password_reset_by_admin_email, send_welcome_email
+from accounts.emails import (
+    EmailDeliveryError,
+    send_otp_email,
+    send_password_reset_by_admin_email,
+    send_welcome_email,
+)
 from accounts.models import (
     AuthEvent,
     AuthEventType,
@@ -431,7 +436,12 @@ def request_password_reset(*, email, request=None):
     if user is None or not user.is_active:
         return None
 
-    create_and_send_otp(user, OTPPurpose.PASSWORD_RESET, request=request)
+    try:
+        create_and_send_otp(user, OTPPurpose.PASSWORD_RESET, request=request)
+    except EmailDeliveryError:
+        # Already logged. Swallow so the response stays identical for existing
+        # and unknown emails (no account enumeration via a 503).
+        return None
     record_auth_event(AuthEventType.PASSWORD_RESET_REQUESTED, user=user, request=request)
     return user
 
