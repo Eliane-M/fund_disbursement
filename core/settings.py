@@ -117,7 +117,34 @@ CORS_ALLOWED_ORIGINS = config(
     cast=Csv(),
 )
 
+# Behind Render's/any TLS-terminating proxy: trust X-Forwarded-Proto so Django
+# knows requests are HTTPS (needed for the admin's CSRF origin check and secure
+# cookies). Only enabled outside DEBUG.
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+CSRF_TRUSTED_ORIGINS = config("CSRF_TRUSTED_ORIGINS", default="", cast=Csv())
+
+# Send logs (including the tracebacks of failed requests and emails) to stdout
+# so they show up in Render's log stream.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "console": {"format": "%(asctime)s %(levelname)s %(name)s: %(message)s"},
+    },
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "formatter": "console"},
+    },
+    "root": {"handlers": ["console"], "level": config("LOG_LEVEL", default="INFO")},
+    "loggers": {
+        "django.request": {"handlers": ["console"], "level": "ERROR", "propagate": False},
+    },
+}
+
 REST_FRAMEWORK = {
+    "EXCEPTION_HANDLER": "core.exceptions.api_exception_handler",
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ),
@@ -158,7 +185,9 @@ _smtp_options = {
     "password": config("EMAIL_HOST_PASSWORD", default=""),
     "use_tls": config("EMAIL_USE_TLS", default=True, cast=bool),
     "use_ssl": config("EMAIL_USE_SSL", default=False, cast=bool),
-    "timeout": 20,
+    # Emails are sent inside the request, so keep this well under gunicorn's
+    # 30s worker timeout; a blocked/unreachable SMTP port then fails fast.
+    "timeout": config("EMAIL_TIMEOUT", default=10, cast=int),
 }
 MAILERS = {
     "default": {
