@@ -38,10 +38,17 @@ def env_list(name, default=""):
 
 SECRET_KEY = os.getenv("SECRET_KEY", "django-insecure-dev-only-change-before-production")
 DEBUG = env_bool("DEBUG", default=True)
-ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1, 3dp.rw", "fund-disbursement.onrender.com")
+ALLOWED_HOSTS = env_list(
+    "ALLOWED_HOSTS", "localhost,127.0.0.1,3dp.rw,fund-disbursement.onrender.com"
+)
 
 SITE_NAME = "Data Decision Partners"
-FRONTEND_LOGIN_URL = os.getenv("FRONTEND_LOGIN_URL", "http://localhost:3000/login", "https://fund-disbursement-front.vercel.app/login")
+FRONTEND_LOGIN_URL = os.getenv(
+    "FRONTEND_LOGIN_URL",
+    "http://localhost:3000/login"
+    if DEBUG
+    else "https://fund-disbursement-front.vercel.app/login",
+)
 
 INSTALLED_APPS = [
     "django.contrib.admin",
