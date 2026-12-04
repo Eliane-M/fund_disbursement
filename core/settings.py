@@ -2,21 +2,46 @@
 Django settings for the Fund Disbursement project.
 """
 
+import os
 import sys
 from datetime import timedelta
 from pathlib import Path
 
-from decouple import Csv, config
+from dotenv import load_dotenv
+
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.append(str(BASE_DIR / "apps"))
 
-SECRET_KEY = config("SECRET_KEY", default="django-insecure-dev-only-change-before-production")
-DEBUG = config("DEBUG", default=True, cast=bool)
-ALLOWED_HOSTS = config("ALLOWED_HOSTS", default="localhost,127.0.0.1", cast=Csv())
+# os.getenv only sees the real environment, so pull a local .env into it for
+# development. Variables already set (e.g. in Render) are never overridden.
+load_dotenv(BASE_DIR / ".env")
 
-SITE_NAME = "Fund Disbursement"
-FRONTEND_LOGIN_URL = config("FRONTEND_LOGIN_URL", default="http://localhost:3000/login")
+
+def env_bool(name, default=False):
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
+def env_int(name, default):
+    value = os.getenv(name)
+    return int(value) if value not in (None, "") else default
+
+
+def env_list(name, default=""):
+    """Comma-separated value -> list, ignoring spaces and empty items."""
+    value = os.getenv(name, default)
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+SECRET_KEY = os.getenv("SECRET_KEY", "django-insecure-dev-only-change-before-production")
+DEBUG = env_bool("DEBUG", default=True)
+ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1")
+
+SITE_NAME = "Data Decision Partners"
+FRONTEND_LOGIN_URL = os.getenv("FRONTEND_LOGIN_URL", "http://localhost:3000/login")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -65,15 +90,15 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "core.wsgi.application"
 
-if config("DB_ENGINE", default="sqlite") == "postgres":
+if os.getenv("DB_ENGINE") == "postgres":
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": config("DB_NAME", default="fund_disbursement"),
-            "USER": config("DB_USER", default="postgres"),
-            "PASSWORD": config("DB_PASSWORD", default=""),
-            "HOST": config("DB_HOST", default="localhost"),
-            "PORT": config("DB_PORT", default="5432"),
+            "NAME": os.getenv("DB_NAME", "fund_disbursement"),
+            "USER": os.getenv("DB_USER", "postgres"),
+            "PASSWORD": os.getenv("DB_PASSWORD", ""),
+            "HOST": os.getenv("DB_HOST", "localhost"),
+            "PORT": os.getenv("DB_PORT", "5432"),
         }
     }
 else:
@@ -111,10 +136,8 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_ROOT = BASE_DIR / "media"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-CORS_ALLOWED_ORIGINS = config(
-    "CORS_ALLOWED_ORIGINS",
-    default="http://localhost:8000,http://127.0.0.1:8000",
-    cast=Csv(),
+CORS_ALLOWED_ORIGINS = env_list(
+    "CORS_ALLOWED_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000"
 )
 
 # Behind Render's/any TLS-terminating proxy: trust X-Forwarded-Proto so Django
@@ -124,7 +147,7 @@ if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-CSRF_TRUSTED_ORIGINS = config("CSRF_TRUSTED_ORIGINS", default="", cast=Csv())
+CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS")
 
 # Send logs (including the tracebacks of failed requests and emails) to stdout
 # so they show up in Render's log stream.
@@ -137,7 +160,7 @@ LOGGING = {
     "handlers": {
         "console": {"class": "logging.StreamHandler", "formatter": "console"},
     },
-    "root": {"handlers": ["console"], "level": config("LOG_LEVEL", default="INFO")},
+    "root": {"handlers": ["console"], "level": os.getenv("LOG_LEVEL", "INFO")},
     "loggers": {
         "django.request": {"handlers": ["console"], "level": "ERROR", "propagate": False},
     },
@@ -168,26 +191,25 @@ SIMPLE_JWT = {
     "USER_ID_CLAIM": "user_id",
 }
 
-_email_backend = config(
-    "EMAIL_BACKEND",
-    default="django.core.mail.backends.smtp.EmailBackend",
+_email_backend = os.getenv(
+    "EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend"
 )
-_email_user = config("EMAIL_HOST_USER", default="")
-DEFAULT_FROM_EMAIL = config(
+_email_user = os.getenv("EMAIL_HOST_USER", "")
+DEFAULT_FROM_EMAIL = os.getenv(
     "DEFAULT_FROM_EMAIL",
-    default=_email_user or "Fund Disbursement <noreply@localhost>",
+    _email_user or "Fund Disbursement <noreply@localhost>",
 )
 
 _smtp_options = {
-    "host": config("EMAIL_HOST", default="smtp.gmail.com"),
-    "port": config("EMAIL_PORT", default=587, cast=int),
+    "host": os.getenv("EMAIL_HOST", "smtp.gmail.com"),
+    "port": env_int("EMAIL_PORT", 587),
     "username": _email_user,
-    "password": config("EMAIL_HOST_PASSWORD", default=""),
-    "use_tls": config("EMAIL_USE_TLS", default=True, cast=bool),
-    "use_ssl": config("EMAIL_USE_SSL", default=False, cast=bool),
+    "password": os.getenv("EMAIL_HOST_PASSWORD", ""),
+    "use_tls": env_bool("EMAIL_USE_TLS", default=True),
+    "use_ssl": env_bool("EMAIL_USE_SSL", default=False),
     # Emails are sent inside the request, so keep this well under gunicorn's
     # 30s worker timeout; a blocked/unreachable SMTP port then fails fast.
-    "timeout": config("EMAIL_TIMEOUT", default=10, cast=int),
+    "timeout": env_int("EMAIL_TIMEOUT", 10),
 }
 MAILERS = {
     "default": {
